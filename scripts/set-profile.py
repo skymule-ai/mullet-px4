@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Apply, show or back up a mullet-px4 profile. Runs on the drone's Orin host, through mavlink-router.
 
-  set-profile.py outdoor       write the profile, read it back, set the bridge mode, reboot if needed
+  set-profile.py outdoor       write the profile, read it back, set the bridge mode and frame, reboot if needed
   set-profile.py --show        active profile, bridge mode, and every parameter that drifted from baseline
   set-profile.py --backup      dump all parameters to backups/<drone>-<UTC time>.params
   set-profile.py --selftest    offline checks (CI)
@@ -185,16 +185,17 @@ def backup(px4, drone):
 
 
 def bridge_running():
-    """publish_to_px4 of the running ev_bridge container, or None."""
+    """(publish_to_px4, pose_frame) of the running ev_bridge container; None where unknown."""
     try:
         cid = subprocess.run(["docker", "compose", "ps", "-q", "ev_bridge"], cwd=ENV.parent,
                              capture_output=True, text=True).stdout.strip()
         cmd = subprocess.run(["docker", "inspect", "--format", "{{json .Config.Cmd}}", cid],
                              capture_output=True, text=True).stdout if cid else ""
     except FileNotFoundError:
-        return None
+        return None, None
     m = re.search(r"publish_to_px4:=(\w+)", cmd)
-    return m and m.group(1) == "true"
+    f = re.search(r"pose_frame:=(\w+)", cmd)
+    return (m.group(1) == "true") if m else None, f.group(1) if f else "frd"  # no param = bridge default
 
 
 def apply(px4, drone, name, cfg):
@@ -212,9 +213,14 @@ def apply(px4, drone, name, cfg):
     print(f"read back {len(profile['values'])} parameters: OK")
 
     mode = "true" if profile["publish_to_px4"] else "false"
-    ENV.write_text(set_env(ENV.read_text(), "PUBLISH_TO_PX4", mode))
+    env = set_env(ENV.read_text(), "PUBLISH_TO_PX4", mode)
+    ENV.write_text(set_env(env, "EV_POSE_FRAME", profile["ev_pose_frame"]))
     subprocess.run(["docker", "compose", "up", "-d", "ev_bridge"], cwd=ENV.parent, check=True)
-    print(f"bridge: PUBLISH_TO_PX4={mode}, running {bridge_running()}")
+    running = bridge_running()
+    print(f"bridge: PUBLISH_TO_PX4={mode} EV_POSE_FRAME={profile['ev_pose_frame']}, running {running}")
+    if running[1] != profile["ev_pose_frame"]:
+        sys.exit(f"ev_bridge runs pose_frame {running[1]}, not {profile['ev_pose_frame']}: "
+                 "is this mullet-localization's compose.yaml new enough (-p pose_frame)?")
 
     if REBOOT_PARAMS & set(changed):
         if input(f"{sorted(REBOOT_PARAMS & set(changed))} need a Pixhawk reboot. Reboot now? [y/N] ") != "y":
@@ -235,9 +241,10 @@ def show(px4, drone, cfg):
     active = matching(current, cfg["profiles"])
     name = active[0] if active else cfg["default"]
     print(f"profile: {name}" if active else f"profile: NONE matches (drift shown against {name})")
-    want = cfg["profiles"][name]["publish_to_px4"]
+    want = cfg["profiles"][name]["publish_to_px4"], cfg["profiles"][name]["ev_pose_frame"]
     running = bridge_running()
-    print(f"bridge: running publish_to_px4={running}, profile wants {want}")
+    print(f"bridge: running publish_to_px4={running[0]} pose_frame={running[1]}, "
+          f"profile wants {want[0]} {want[1]}")
     diffs = drift(current, baseline, cfg["profiles"][name])
     for k, expected, got in diffs:
         print(f"drift: {k} expected {expected} got {got}")
@@ -251,6 +258,11 @@ def selftest():
     names = {frozenset(p["values"]) for p in profiles.values()}
     assert len(names) == 1, "every profile must set the same parameter names"
     assert cfg["default"] in profiles
+    for n, p in profiles.items():
+        # ned makes EKF2 take the estimator's heading as true north: only with no GNSS and no compass.
+        assert p["ev_pose_frame"] in ("frd", "ned"), n
+        no_abs_heading = p["values"]["EKF2_GPS_CTRL"][0] == 0 and p["values"]["EKF2_MAG_TYPE"][0] == 5
+        assert (p["ev_pose_frame"] == "ned") == no_abs_heading, f"{n}: ned exactly when GNSS and compass are off"
     for drone in (ROOT / "drones").iterdir():
         baseline = read_params_file(drone / "baseline.params")
         assert matching(baseline, profiles) == [cfg["default"]], f"{drone.name} baseline is not on the default"
