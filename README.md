@@ -31,6 +31,14 @@ the drone's `baseline.params` (*Parameters → Tools → Load from file*) and re
 ## Profiles
 All of them also set `EKF2_RNG_A_VMAX 2.0`, `EKF2_MIN_RNG 0.21` and `EKF2_MAG_CHECK` (1 = field strength
 check, the baseline value; `outdoor-vio` sets 3 = strength + inclination).
+They also set `EKF2_GPS_CTRL` and `COM_ARM_WO_GPS`: 7 and 0 (GNSS fused, required to arm) outdoors, 0 and 1 in
+`indoor`, where reflections give fixes of 13 satellites at 6 m that EKF2 would otherwise fuse.
+
+The bridge frame (`ev_pose_frame` in profiles.yaml, `EV_POSE_FRAME` in mullet-localization's `.env`) is `frd`
+except in `indoor`. PX4 1.17 (`ev_yaw_control.cpp`) starts vision yaw in an FRD frame with `yaw_align = false`,
+so `heading_good_for_control` never comes and Position mode is refused; in NED it resets the heading to vision
+and sets `yaw_align`. `ned` takes the estimator's start heading as north, so it is only allowed (selftest) where
+GNSS and compass are both off.
 
 **Temporary (issue [#4](https://github.com/skymule-ai/mullet-px4/issues/4)):** every profile also sets `SENS_FLOW_SCALE 1.95`, `EKF2_OF_GYR_SRC 1` and
 `EKF2_OF_QMIN 140`. The hflow board labels each flow message as 15.872 ms when it covers ~8.1 ms, so flow reads at 0.51x. `drones/mullet1/baseline.params` carries the
@@ -41,7 +49,7 @@ lines, `set-profile.py` only writes what the profiles set.
 | --- | --- | --- | --- | --- |
 | `outdoor` (default) | 0 | 0 | shadow | GPS + compass; vision recorded only |
 | `outdoor-vio` | 5 | 0 | fused | vision position + velocity fused alongside GPS and compass; for outdoor ↔ indoor walks (see below) |
-| `indoor` | 13 | 5 | fused | vision position + heading, compass off. **Bench/walk only**: PX4 does not yet align yaw on vision heading |
+| `indoor` | 13 | 5 | fused | vision position + heading, compass and GNSS off (`EKF2_GPS_CTRL 0`, `COM_ARM_WO_GPS 1`); bridge frame `ned` |
 
 `outdoor-vio` across outdoor ↔ indoor: EKF2 learns the rotation from the vision frame to NED while GPS and
 compass are fused, and keeps fusing vision position + velocity through it when they drop out, so the
