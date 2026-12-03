@@ -1,0 +1,13 @@
+# mullet-px4 profile: only the parameters this profile sets (QGC format: Vehicle-Id Component-Id Name Value Type)
+# outdoor-vio-z
+1	1	EKF2_EV_CTRL	7	6
+1	1	EKF2_MAG_CHECK	3	6
+1	1	EKF2_MAG_TYPE	0	6
+1	1	EKF2_MIN_RNG	0.21	9
+1	1	EKF2_OF_GYR_SRC	1	6
+1	1	EKF2_OF_QMIN	140	6
+1	1	EKF2_RNG_A_VMAX	5	9
+1	1	SENS_FLOW_SCALE	1.95	9
+1	1	EKF2_GPS_CTRL	5	6
+1	1	COM_ARM_WO_GPS	0	6
+1	1	EKF2_HGT_REF	0	6

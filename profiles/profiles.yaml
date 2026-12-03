@@ -14,6 +14,11 @@ profiles:
     publish_to_px4: true
     ev_pose_frame: frd
     note: vision fused alongside GPS and compass
+  outdoor-vio-z:
+    params: outdoor-vio-z.params
+    publish_to_px4: true
+    ev_pose_frame: frd
+    note: as outdoor-vio, plus baro as the fixed height reference with vision height and the rangefinder as corrections; no GNSS height
   indoor:
     params: indoor.params
     publish_to_px4: true
