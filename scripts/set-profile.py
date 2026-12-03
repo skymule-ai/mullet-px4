@@ -24,7 +24,7 @@ ENV = Path.home() / "mullet-localization" / ".env"
 INT32, REAL32 = 6, 9  # MAV_PARAM_TYPE, as in QGC files
 # Profile parameters that need a Pixhawk reboot. check_params.py fails if a profile sets another
 # parameter whose metadata says reboot_required.
-REBOOT_PARAMS = {"EKF2_MAG_TYPE"}
+REBOOT_PARAMS = {"EKF2_MAG_TYPE", "EKF2_HGT_REF"}
 # PX4 changes these by itself (hash, baro offset re-estimate, flight counters): never drift.
 IGNORE = re.compile(r"_HASH_CHECK|CAL_BARO\d_OFF|LND_FLIGHT_T_(HI|LO)|COM_FLIGHT_UUID")
 

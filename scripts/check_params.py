@@ -27,6 +27,10 @@ RANGE_OVERRIDES = {
     # Issue #4 (temporary): the hflow board labels ~8.1 ms of flow as 15.872 ms, so flow reads 0.51x. PX4 multiplies
     # by the scale unclamped (VehicleOpticalFlow.cpp); the metadata max is 1.5.
     "SENS_FLOW_SCALE",
+    # Issue #9: outdoor-vio-z keeps the rangefinder as a height correction up to 5 m/s (metadata max 2). EKF2 compares
+    # the horizontal speed with it unclamped (isConditionalRangeAidSuitable in range_height_control.cpp); in replay of
+    # the 2026-11-28 flights, 5 instead of 2 halved the height error with baro as the reference.
+    "EKF2_RNG_A_VMAX",
 }
 
 spec = importlib.util.spec_from_file_location("set_profile", ROOT / "scripts" / "set-profile.py")

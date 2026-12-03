@@ -29,10 +29,12 @@ the drone's `baseline.params` (*Parameters → Tools → Load from file*) and re
 - `scripts/check_params.py`: CI check of every file against the firmware's parameter metadata.
 
 ## Profiles
-All of them also set `EKF2_RNG_A_VMAX 2.0`, `EKF2_MIN_RNG 0.21` and `EKF2_MAG_CHECK` (1 = field strength
+All of them also set `EKF2_RNG_A_VMAX` (2.0; 5 in `outdoor-vio-z`, above the metadata max on purpose, see below), `EKF2_MIN_RNG 0.21` and `EKF2_MAG_CHECK` (1 = field strength
 check, the baseline value; `outdoor-vio` sets 3 = strength + inclination).
-They also set `EKF2_GPS_CTRL` and `COM_ARM_WO_GPS`: 7 and 0 (GNSS fused, required to arm) outdoors, 0 and 1 in
-`indoor`, where reflections give fixes of 13 satellites at 6 m that EKF2 would otherwise fuse.
+They also set `EKF2_HGT_REF`: 1 (GNSS) everywhere except `outdoor-vio-z`, where it is 0 (baro); it needs a
+Pixhawk reboot, which `set-profile.py` asks for.
+They also set `EKF2_GPS_CTRL` and `COM_ARM_WO_GPS`: 7 and 0 (GNSS fused, required to arm) outdoors (`outdoor-vio-z`:
+5, GNSS position and velocity but not height), 0 and 1 in `indoor`, where reflections give fixes of 13 satellites at 6 m that EKF2 would otherwise fuse.
 
 The bridge frame (`ev_pose_frame` in profiles.yaml, `EV_POSE_FRAME` in mullet-localization's `.env`) is `frd`
 except in `indoor`. PX4 1.17 (`ev_yaw_control.cpp`) starts vision yaw in an FRD frame with `yaw_align = false`,
@@ -49,6 +51,7 @@ lines, `set-profile.py` only writes what the profiles set.
 | --- | --- | --- | --- | --- |
 | `outdoor` (default) | 0 | 0 | shadow | GPS + compass; vision recorded only |
 | `outdoor-vio` | 5 | 0 | fused | vision position + velocity fused alongside GPS and compass; for outdoor ↔ indoor walks (see below) |
+| `outdoor-vio-z` | 7 | 0 | fused | as `outdoor-vio`, plus baro as the fixed height reference with vision height and the rangefinder as corrections, no GNSS height; trial for height hold in and out of woods, see below |
 | `indoor` | 13 | 5 | fused | vision position + heading, compass and GNSS off (`EKF2_GPS_CTRL 0`, `COM_ARM_WO_GPS 1`); bridge frame `ned` |
 
 `outdoor-vio` across outdoor ↔ indoor: EKF2 learns the rotation from the vision frame to NED while GPS and
@@ -57,6 +60,23 @@ heading holds without a reset. The compass stops on its own where the field fail
 inclination check, or disagrees with the vision-aided heading. Vision yaw is left off on purpose: with an
 FRD vision frame PX4 blocks it while GPS is fused and, when GPS drops, resets the heading to the raw vision
 yaw (`ev_yaw_control.cpp`). Start where GPS and the compass are good.
+
+`outdoor-vio-z` (issue [#9](https://github.com/skymule-ai/mullet-px4/issues/9)): height never switches reference in
+flight. With `EKF2_HGT_REF 1`, GNSS + baro carry the height whenever the rangefinder leaves its conditional use, and
+on its return EKF2 puts the gap into the terrain estimate, so their drift stays (up to 3.9 m on 2026-11-28, +3.6 m
+after landing). A reference that drops out and comes back resets the height when it returns: vision as the
+reference (`EKF2_HGT_REF 3`) stepped 0.2–5.4 m when FAST-LIO came back after a 60 s outage, GNSS 2.2 m after a
+100 s one (EKF2 replay of the 2026-11-28 flights with the outages cut in, 5 runs each). Baro is always there, so
+it is the reference here, and vision height (`EKF2_EV_CTRL 7`) and the rangefinder correct it through estimated
+offsets: in the woods they hold the height, out of them baro and GNSS velocity carry it without a step. GNSS
+height is off (`EKF2_GPS_CTRL 5`): it wanders by metres under trees, and while it is fused EKF2 trusts vision
+height no better than `EKF2_GPS_P_NOISE`. `EKF2_RNG_A_VMAX 5` keeps the rangefinder in use at speed (EKF2 uses
+it unclamped; `check_params.py` lists it in `RANGE_OVERRIDES`). In replay: p95 error against the rangefinder
+0.11–0.52 m in normal flight, a FAST-LIO + rangefinder outage and a GNSS outage, with no height reset in 30 runs.
+It needs mullet-localization's bridge extrinsic **with the MID-360's tilt**: without it, EKF2 rotates horizontal
+vision motion into height. Not covered by replay: baro drift over long flights at 30–60 m, and FAST-LIO
+degrading without stopping in open air (the bridge sends no quality value yet). Check on the ground that
+`cs_ev_hgt` and `cs_baro_hgt` are set before flying it.
 
 Bridge = `px4_ev_bridge` in mullet-localization (`PUBLISH_TO_PX4` in its `.env`): shadow publishes the
 odometry on `/localization/vehicle_odometry` only, fused also sends it to PX4.
